@@ -8,6 +8,7 @@
 //==============================================================================
 /** Autostart über HKCU\...\Run (nur für dieses Benutzerkonto, kein Admin nötig).
     Gestartet wird mit "--background": ohne Fenster, nur das Symbol im Infobereich. */
+#if JUCE_WINDOWS
 namespace Autostart
 {
     inline juce::String runValuePath()
@@ -43,6 +44,41 @@ namespace Autostart
             setEnabled (true);
     }
 }
+#else
+/** Linux: Eintrag in ~/.config/autostart (freedesktop.org), den alle Desktops beim Anmelden starten. */
+namespace Autostart
+{
+    inline juce::File entry()
+    {
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("autostart/Vocal Chain.desktop");
+    }
+
+    inline juce::String contents()
+    {
+        auto path = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName();
+        path = path.replace ("\\", "\\\\").replace ("\"", "\\\"").replace ("`", "\\`").replace ("$", "\\$").replace ("%", "%%").replace ("\\", "\\\\");
+        return "[Desktop Entry]\nType=Application\nName=Vocal Chain\nExec=\"" + path + "\" --background\nTerminal=false\nX-GNOME-Autostart-enabled=true\n";
+    }
+
+    inline bool isEnabled()   { return entry().existsAsFile(); }
+
+    inline bool setEnabled (bool shouldStart)
+    {
+        if (! shouldStart)
+            return entry().deleteFile();
+        return entry().getParentDirectory().createDirectory().wasOk() && entry().replaceWithText (contents(), false, false, "\n");
+    }
+
+    /** Eintrag zeigt auf eine andere Datei (Umzug): korrigieren, aber nur für die installierte Fassung unter ~/.local/opt. */
+    inline void refreshPathIfEnabled()
+    {
+        const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+        const auto programs = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile (".local/opt");
+        if (isEnabled() && exe.isAChildOf (programs) && entry().loadFileAsString() != contents())
+            setEnabled (true);
+    }
+}
+#endif
 
 //==============================================================================
 /** Symbol im Infobereich (neben der Uhr): Klick = Fenster öffnen, Rechtsklick = Menü. */

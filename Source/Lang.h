@@ -32,6 +32,13 @@ namespace lang
 
     /** Gerade wirksame Sprache. */
     bool isGerman();
+   #if ! JUCE_LINUX
+    constexpr bool isLinux = false;
+   #else
+    constexpr bool isLinux = true;
+    /** Text, der unter Linux anders lautet (LinuxTexts.inc), in der wirksamen Sprache; sonst nullptr. */
+    const char* linuxText (const char* german);
+   #endif
     inline bool isEnglish() { return ! isGerman(); }
     inline juce::String code() { return isGerman() ? "de" : "en"; }
 
@@ -62,5 +69,9 @@ namespace lang
 /** Text in beiden Sprachen (Quelltext ist UTF-8). */
 inline juce::String L (const char* german, const char* english)
 {
+   #if JUCE_LINUX
+    if (const auto* other = lang::linuxText (german))
+        return juce::String::fromUTF8 (other);
+   #endif
     return juce::String::fromUTF8 (lang::isGerman() ? german : english);
 }

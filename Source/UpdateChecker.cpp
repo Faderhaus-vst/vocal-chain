@@ -29,7 +29,7 @@ namespace
     File getOldExe()
     {
         const auto exe = getCurrentExe();
-        return exe.getSiblingFile (exe.getFileNameWithoutExtension() + ".old.exe");
+        return exe.getSiblingFile (exe.getFileNameWithoutExtension() + (lang::isLinux ? ".old" : ".old.exe"));
     }
 }
 
@@ -177,7 +177,7 @@ void UpdateChecker::doCheck()
         {
             const auto name = asset["name"].toString();
 
-            if (name.endsWithIgnoreCase (".exe"))
+            if (name.endsWithIgnoreCase (lang::isLinux ? "-Linux.zip" : ".exe"))
             {
                 r.assetName = name;
                 r.assetApiUrl = asset["url"].toString();
@@ -213,7 +213,7 @@ void UpdateChecker::doDownload()
         return;
     }
 
-    const auto target = exe.getSiblingFile (exe.getFileNameWithoutExtension() + ".new.exe");
+    const auto target = exe.getSiblingFile (exe.getFileNameWithoutExtension() + (lang::isLinux ? ".new" : ".new.exe"));
     target.deleteFile();
 
     // 1. Anfrage an die GitHub-API -> antwortet mit einer Weiterleitung auf den eigentlichen Download.
@@ -310,7 +310,27 @@ void UpdateChecker::doDownload()
         in.read (header, 2);
     }
 
+   #if JUCE_LINUX
+    // Die Release-Datei ist ein Zip: das Programm herausholen und an die Stelle des Zips legen
+    const auto unpackProgram = [&]
+    {
+        const auto folder = target.getSiblingFile (target.getFileName() + ".unpacked");
+        folder.deleteRecursively();
+        bool ok = false;
+        {
+            ZipFile zip (target);
+            ok = zip.getNumEntries() > 0 && zip.uncompressTo (folder, true).wasOk();
+        }
+        const auto found = folder.findChildFiles (File::findFiles, true, exe.getFileName());
+        ok = ok && ! found.isEmpty() && target.deleteFile() && found[0].moveFileTo (target) && target.setExecutePermission (true);
+        folder.deleteRecursively();
+        return ok;
+    };
+
+    if ((r.assetSize > 0 && target.getSize() != r.assetSize) || header[0] != 'P' || header[1] != 'K' || ! unpackProgram())
+   #else
     if ((r.assetSize > 0 && target.getSize() != r.assetSize) || header[0] != 'M' || header[1] != 'Z')
+   #endif
     {
         target.deleteFile();
         setState (State::error, L ("Download unvollständig oder beschädigt.", "Download incomplete or damaged."));
@@ -370,6 +390,25 @@ void UpdateChecker::finishInstall()
     if (onAboutToRestart)
         onAboutToRestart();
 
+   #if JUCE_LINUX
+    // Faderhaus liest die Version aus der kleinen Datei neben dem Programm
+    if (const auto note = exe.getSiblingFile ("." + exe.getFileName() + ".version"); note.existsAsFile())
+        note.replaceWithText (getRelease().version + "\n");
+
+    // Neue Version starten, sobald diese hier beendet ist (eigene Sitzung, überlebt das Ende der App)
+    const auto quoted = "'" + exe.getFullPathName().replace ("'", "'\\''") + "'";
+    const auto script = "i=0; while kill -0 " + String (Platform::getProcessId()) + " 2>/dev/null && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done; exec " + quoted;
+    ChildProcess helper;
+    const bool started = helper.start (StringArray { "/bin/sh", "-c", "setsid /bin/sh -c \"$0\" >/dev/null 2>&1 &", script }, 0)
+                      && helper.waitForProcessToFinish (5000);
+    if (! started)
+        setState (State::error, L ("Update installiert. Bitte die App einmal selbst neu starten.", "Update installed. Please restart the app yourself once."));
+    else
+    {
+        Logger::writeToLog ("Update installiert, Neustart");
+        JUCEApplicationBase::quit();
+    }
+   #else
     // Neue Version starten, sobald diese hier beendet ist (Audiogeräte müssen frei sein).
     const auto escaped = exe.getFullPathName().replace ("'", "''");
     const auto args = "-NoProfile -WindowStyle Hidden -Command \"Wait-Process -Id " + String (Platform::getProcessId())
@@ -386,4 +425,5 @@ void UpdateChecker::finishInstall()
 
     Logger::writeToLog ("Update installiert, Neustart");
     JUCEApplicationBase::quit();
+   #endif
 }

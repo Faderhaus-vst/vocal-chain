@@ -1,5 +1,6 @@
 #include "AudioEngine.h"
 #include "Lang.h"
+#include "PulseAudioDevices.h"
 
 using namespace juce;
 
@@ -7,7 +8,11 @@ namespace
 {
     constexpr int maxWorkChannels = 32;
 
+   #if JUCE_LINUX
+    const String sharedType (pulse::typeName), exclusiveType;   // exklusiv gibt es nicht (und braucht es nicht, siehe unten)
+   #else
     const String sharedType ("Windows Audio"), exclusiveType ("Windows Audio (Exclusive Mode)");
+   #endif
 
     bool hasDeviceType (AudioDeviceManager& manager, const String& typeName)
     {
@@ -49,6 +54,16 @@ AudioEngine::~AudioEngine()
 void AudioEngine::initialiseDevices (const XmlElement* mainState, const String& micOutputName, bool micExclusive,
                                      MonitorTarget target, const String& monitorDeviceName)
 {
+   #if JUCE_LINUX
+    // Eigener Ausgang "Vocal Chain Cable" und dazu das Mikrofon "Vocal Chain" für Discord, OBS usw. - statt VB-CABLE.
+    pulse::createCable ("faderhaus_vocalchain", "Vocal Chain Cable", "Vocal Chain");
+    for (auto* m : { &mainDevice, &micOut.device, &monitorOut.device })
+        m->addAudioDeviceType (pulse::createDeviceType (false));
+    // JACK zusätzlich als Treiber für kleinste Latenz (läuft auch über PipeWire)
+    if (auto* jack = AudioIODeviceType::createAudioIODeviceType_JACK())
+        mainDevice.addAudioDeviceType (std::unique_ptr<AudioIODeviceType> (jack));
+   #endif
+
     // --- Treiber (Eingang; Ausgang nur zum Abhören über den Treiber) ---
     if (mainState != nullptr)
     {
@@ -98,7 +113,7 @@ void AudioEngine::initialiseDevices (const XmlElement* mainState, const String& 
     {
         micName = {};
         for (auto& n : getPlaybackDeviceNames())
-            if (n.startsWithIgnoreCase ("CABLE Input"))
+            if (n.startsWithIgnoreCase (lang::isLinux ? "Vocal Chain Cable" : "CABLE Input"))
                 micName = n;
     }
 
@@ -121,6 +136,10 @@ void AudioEngine::shutdownDevices()
     }
     mainDevice.removeAudioCallback (this);
     mainDevice.closeAudioDevice();
+
+   #if JUCE_LINUX
+    pulse::removeCables();
+   #endif
 }
 
 //==============================================================================
@@ -532,7 +551,7 @@ String AudioEngine::openFifoOutput (FifoOutput& o, const String& deviceName, boo
 
     for (const bool tryExclusive : { true, false })
     {
-        if (tryExclusive && ! exclusive)
+        if (tryExclusive && (! exclusive || exclusiveType.isEmpty()))
             continue;
 
         o.device.setCurrentAudioDeviceType (tryExclusive ? exclusiveType : sharedType, false);
@@ -632,7 +651,8 @@ String AudioEngine::getDoubleVoiceWarning() const
         return L ("Der Ausgang für andere Programme ist ein hörbares Gerät – Stream-Programme nehmen dich dort als Desktop-Ton auf.",
                   "The output for other programs is an audible device – streaming apps record you there as desktop audio.");
 
-    if (micOutName.isNotEmpty() && micOut.running.load() && ! micOutIsExclusive)
+    // Linux: das eigene Kabel ist nie der Desktop-Ton, geteilt ist dort in Ordnung
+    if (! lang::isLinux && micOutName.isNotEmpty() && micOut.running.load() && ! micOutIsExclusive)
         return L ("Der Ausgang für andere Programme läuft geteilt – Stream-Programme können deine Stimme doppelt aufnehmen.",
                   "The output for other programs runs shared – streaming apps may record your voice twice.");
 

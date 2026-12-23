@@ -19,6 +19,23 @@ namespace
         return nullptr;
     }
 
+   #if JUCE_LINUX
+    StringArray linuxVst2Folders()
+    {
+        return { File::getSpecialLocation (File::userHomeDirectory).getChildFile (".vst").getFullPathName(),
+                 "/usr/lib/vst", "/usr/local/lib/vst", "/usr/lib/lxvst" };
+    }
+   #endif
+
+    String defaultVst3Folder()
+    {
+       #if JUCE_LINUX
+        return File::getSpecialLocation (File::userHomeDirectory).getChildFile (".vst3").getFullPathName();
+       #else
+        return "C:\\Program Files\\Common Files\\VST3";
+       #endif
+    }
+
     /** Erste VST2-Suche: übliche VST2-Ordner + eigene Ordner, die schon für VST3 eingetragen sind
         (z.B. ein FL-Studio-Plugin-Ordner, in dem oft .dll und .vst3 zusammen liegen). */
     void ensureInitialVst2Path (PropertiesFile& props, AudioPluginFormatManager& manager)
@@ -31,8 +48,12 @@ namespace
 
         FileSearchPath path (vst2->getDefaultLocationsToSearch());
 
+       #if JUCE_LINUX
+        for (const auto& dir : linuxVst2Folders())
+       #else
         for (auto* dir : { "C:\\Program Files\\VSTPlugins", "C:\\Program Files\\Common Files\\VST2",
                            "C:\\Program Files\\Steinberg\\VSTPlugins", "C:\\Program Files\\Common Files\\Steinberg\\VST2" })
+       #endif
             path.addIfNotAlreadyThere (File (dir));
 
         if (vst3 != nullptr)
@@ -65,12 +86,12 @@ namespace
             if (! folder.isDirectory())
                 continue;
 
-            for (const auto& entry : RangedDirectoryIterator (folder, true, "*.vst3;*.dll", File::findFilesAndDirectories))
+            for (const auto& entry : RangedDirectoryIterator (folder, true, lang::isLinux ? "*.vst3;*.so" : "*.vst3;*.dll", File::findFilesAndDirectories))
             {
                 const auto f = entry.getFile();
-                if (f.getFullPathName().containsIgnoreCase (".vst3\\"))
+                if (f.getFullPathName().containsIgnoreCase (".vst3" + File::getSeparatorString()))
                     continue;
-                if (f.hasFileExtension ("dll") && f.isDirectory())
+                if (f.hasFileExtension (lang::isLinux ? "so" : "dll") && f.isDirectory())
                     continue;
                 result.addIfNotAlreadyThere (f);
             }
@@ -215,7 +236,15 @@ public:
 
         fh::makeSmall (windowsSoundButton);
         windowsSoundButton.setButtonText (L ("Windows-Sound öffnen", "Open Windows sound"));
+       #if JUCE_LINUX
+        windowsSoundButton.onClick = []
+        {
+            // die Soundeinstellungen des jeweiligen Desktops, sonst pavucontrol
+            File ("/bin/sh").startAsProcess ("-c 'pavucontrol || gnome-control-center sound || systemsettings kcm_pulseaudio || cinnamon-settings sound'");
+        };
+       #else
         windowsSoundButton.onClick = [] { File ("C:\\Windows\\System32\\control.exe").startAsProcess ("mmsys.cpl"); };
+       #endif
         addChildComponent (windowsSoundButton);
 
         // --- Plugins ---
@@ -260,7 +289,7 @@ public:
                 autostart.setToggleState (Autostart::isEnabled(), dontSendNotification);
         };
 
-        closeToTray.setToggleState (props.getBoolValue ("closeToTray", true), dontSendNotification);
+        closeToTray.setToggleState (props.getBoolValue ("closeToTray", ! lang::isLinux), dontSendNotification);
         closeToTray.onClick = [this] { if (! isDemo()) props.setValue ("closeToTray", closeToTray.getToggleState()); };
 
         for (auto* b : { &onTop, &autostart, &closeToTray })
@@ -395,8 +424,12 @@ public:
                 for (int i = 0; i < path.getNumPaths(); ++i)
                     defaults.addIfNotAlreadyThere (path[i]);
             }
+       #if JUCE_LINUX
+        for (const auto& dir : linuxVst2Folders())
+       #else
         for (auto* dir : { "C:\\Program Files\\VSTPlugins", "C:\\Program Files\\Common Files\\VST2",
                            "C:\\Program Files\\Steinberg\\VSTPlugins", "C:\\Program Files\\Common Files\\Steinberg\\VST2" })
+       #endif
             defaults.addIfNotAlreadyThere (File (dir));
 
         runScan (findPluginFiles (defaults));
@@ -497,7 +530,7 @@ public:
                 {
                     const auto problem = micProblem;
                     const auto info = micInfo;
-                    const int extra = 12 + AM::switchH + (problem.isNotEmpty() ? 10 + textHeight (problem, AM::small) : 0)
+                    const int extra = (lang::isLinux ? 0 : 12 + AM::switchH) + (problem.isNotEmpty() ? 10 + textHeight (problem, AM::small) : 0)
                                     + (info.isNotEmpty() ? 10 + textHeight (info, AM::small) : 0);
                     row (L ("Für andere Programme", "For other programs"),
                          L ("Der Ausgang, den Discord, OBS usw. als Mikrofon nutzen.", "The output that Discord, OBS etc. use as the microphone."),
@@ -505,9 +538,11 @@ public:
                     {
                         showField (micField, r.removeFromTop (fieldH));
                         micField.setError (problem.isNotEmpty());
+                       #if ! JUCE_LINUX   // dort gibt es "exklusiv" nicht
                         r.removeFromTop (12);
                         exclusiveToggle.setButtonText (L ("Exklusiv – nicht im Desktop-Ton", "Exclusive – not in desktop audio"));
                         showField (exclusiveToggle, r.removeFromTop (AM::switchH).withWidth (jmin (r.getWidth(), fh::FhLookAndFeel::toggleWidth (exclusiveToggle))));
+                       #endif
                         if (problem.isNotEmpty())
                         {
                             r.removeFromTop (10);
@@ -915,6 +950,11 @@ private:
             micProblem = L ("Der Ausgang lässt sich gerade nicht öffnen.", "The output cannot be opened right now.");
 
         const auto mic = engine.getMicOutputName();
+        if (lang::isLinux && mic == "Vocal Chain Cable")
+        {
+            micInfo = L ("In Discord, OBS usw. als Mikrofon „{0}“ wählen.", "In Discord, OBS etc. choose “{0}” as the microphone.").replace ("{0}", "Vocal Chain");
+        }
+        else
         micInfo = AudioEngine::looksLikeVirtualCable (mic) && mic.containsIgnoreCase ("CABLE Input")
                       ? L ("In Discord, OBS usw. als Mikrofon „{0}“ wählen.", "In Discord, OBS etc. choose “{0}” as the microphone.")
                             .replace ("{0}", mic.replace ("Input", "Output"))
@@ -1257,7 +1297,7 @@ private:
         if (props.containsKey ("pluginFolders"))
             list.addLines (props.getValue ("pluginFolders"));
         else
-            list.add (props.getValue ("lastScanFolder", "C:\\Program Files\\Common Files\\VST3"));
+            list.add (props.getValue ("lastScanFolder", defaultVst3Folder()));
         list.trim();
         list.removeEmptyStrings();
         list.removeDuplicates (true);
@@ -1311,7 +1351,7 @@ private:
         if (isDemo())
             return;
         chooser = std::make_unique<FileChooser> (L ("Ordner mit Plugins wählen (VST3 und VST2)", "Choose a folder with plugins (VST3 and VST2)"),
-                                                 File (props.getValue ("lastScanFolder", "C:\\Program Files")));
+                                                 File (props.getValue ("lastScanFolder", lang::isLinux ? defaultVst3Folder() : String ("C:\\Program Files"))));
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
                               [sp = SafePointer<Content> (this)] (const FileChooser& fc)
                               {

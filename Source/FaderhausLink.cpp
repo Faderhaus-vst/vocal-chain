@@ -1,4 +1,5 @@
 #include "FaderhausLink.h"
+#include "Lang.h"
 
 using namespace juce;
 
@@ -20,7 +21,7 @@ namespace Faderhaus
 
     File dataFolder()
     {
-        return File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("PluginLauncher");
+        return File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile (lang::isLinux ? "Faderhaus" : "PluginLauncher");
     }
 
     File exe()
@@ -29,8 +30,13 @@ namespace Faderhaus
         if (const File stored (settingsValue ("exePath")); stored.existsAsFile())
             return stored;
 
+       #if JUCE_LINUX
+        const auto programs = File::getSpecialLocation (File::userHomeDirectory).getChildFile (".local/opt");
+        for (auto* path : { "Faderhaus/Faderhaus" })
+       #else
         const auto programs = File::getSpecialLocation (File::windowsLocalAppData).getChildFile ("Programs");
         for (auto* path : { "Faderhaus/Faderhaus.exe", "Plugin Launcher/Plugin Launcher.exe" })
+       #endif
             if (const auto f = programs.getChildFile (path); f.existsAsFile())
                 return f;
 

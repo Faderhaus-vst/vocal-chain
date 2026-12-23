@@ -17,13 +17,18 @@ set(VC_GITHUB_REPO  "vocal-chain"  CACHE STRING "GitHub-Repo für Updates")
 add_subdirectory(libs/JUCE)
 include(design/DesignSystem.cmake)
 
+set(VC_LINUX FALSE)
+if(UNIX AND NOT APPLE)
+    set(VC_LINUX TRUE)
+endif()
+
 juce_add_gui_app(VocalChainHost
     PRODUCT_NAME "Vocal Chain"
     COMPANY_NAME "Faderhaus"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon.svg"
     ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon_small.svg"
     NEEDS_WEB_BROWSER FALSE
-    NEEDS_CURL FALSE)
+    NEEDS_CURL ${VC_LINUX})
 
 # Icon für das Symbol im Infobereich
 juce_add_binary_data(VocalChainData SOURCES Resources/icon_small.svg)
@@ -40,7 +45,7 @@ target_sources(VocalChainHost
         Source/SettingsComponent.cpp
         Source/UpdateChecker.cpp
         Source/FaderhausLink.cpp
-        Source/Platform.cpp
+        $<IF:$<BOOL:${WIN32}>,Source/Platform.cpp,Source/PlatformLinux.cpp>
         Source/Lang.cpp
         # Faderhaus-Look (Handoff "Faderhaus-Apps": flach, Pillen, Karten als Flächen)
         Source/ui/FhKit.cpp
@@ -50,10 +55,12 @@ target_sources(VocalChainHost
 target_compile_definitions(VocalChainHost
     PRIVATE
         JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0
+        JUCE_USE_CURL=$<BOOL:${VC_LINUX}>
+        JUCE_LOAD_CURL_SYMBOLS_LAZILY=1
         JUCE_PLUGINHOST_VST3=1
+        JUCE_PLUGINHOST_LADSPA=0
         JUCE_PLUGINHOST_VST=1
-        JUCE_ASIO=1
+        JUCE_ASIO=$<BOOL:${WIN32}>
         JUCE_WASAPI=1
         JUCE_DIRECTSOUND=1
         VC_GITHUB_OWNER="${VC_GITHUB_OWNER}"
@@ -139,6 +146,16 @@ target_link_libraries(VocalChainRoutingTest
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+
+# Linux: Ton über PulseAudio/PipeWire (Source/PulseAudioDevices), HTTPS über libcurl
+if(UNIX AND NOT APPLE)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
+    foreach(t VocalChainHost VocalChainRoutingTest)
+        target_sources(${t} PRIVATE Source/PulseAudioDevices.cpp)
+        target_link_libraries(${t} PRIVATE PkgConfig::PULSE)
+    endforeach()
+endif()
 
 # --- Prüfung der Zweisprachigkeit ("keine fehlende Übersetzung"), läuft im Release-CI ---
 juce_add_console_app(VocalChainI18nTest PRODUCT_NAME "VocalChainI18nTest")

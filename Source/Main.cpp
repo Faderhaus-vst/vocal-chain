@@ -12,8 +12,12 @@ public:
     {
         // Eigene Titelleiste (Handoff §2): keine Windows-Leiste, die Fensterknöpfe zeichnet die App selbst.
         // Rahmen, Schatten, Ecken und Andocken bleiben von Windows (findControlAtPoint).
+       #if JUCE_LINUX
+        setUsingNativeTitleBar (true);   // Rahmen und Knöpfe macht die Desktop-Umgebung
+       #else
         setUsingNativeTitleBar (false);
         setTitleBarHeight (0);
+       #endif
 
         content = new MainComponent (engine, props, dataDir);
         setContentOwned (content, true);
@@ -98,6 +102,9 @@ public:
         options.applicationName = "VocalChainHost";
         options.folderName = testMode ? "VocalChainHost-SelfTest" : "VocalChainHost";
         options.filenameSuffix = ".settings";
+       #if JUCE_LINUX
+        options.folderName = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile (options.folderName).getFullPathName();   // ~/.config
+       #endif
         options.osxLibrarySubFolder = "Application Support";
         options.storageFormat = PropertiesFile::storeAsXML;
         appProperties.setStorageParameters (options);
@@ -413,7 +420,7 @@ public:
     {
         auto& props = *appProperties.getUserSettings();
 
-        if (tray == nullptr || ! props.getBoolValue ("closeToTray", true))
+        if (tray == nullptr || ! props.getBoolValue ("closeToTray", ! lang::isLinux))
         {
             systemRequestedQuit();
             return;

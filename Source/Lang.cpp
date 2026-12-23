@@ -1,4 +1,6 @@
 #include "Lang.h"
+#include <map>
+#include <string_view>
 
 using namespace juce;
 
@@ -76,6 +78,27 @@ namespace lang
             seenSize = f.existsAsFile() ? f.getSize() : -1;
         }
     }
+
+   #if JUCE_LINUX
+    const char* linuxText (const char* german)
+    {
+        #define LINUX_SOUND_BUTTON_DE "Soundeinstellungen öffnen"
+        #define LINUX_SOUND_BUTTON_EN "Open sound settings"
+        static const std::map<std::string_view, std::pair<const char*, const char*>> table = []
+        {
+            struct Entry { const char *original, *de, *en; };
+            static const Entry entries[] {
+               #include "LinuxTexts.inc"
+            };
+            std::map<std::string_view, std::pair<const char*, const char*>> m;
+            for (auto& e : entries)
+                m[e.original] = { e.de, e.en };
+            return m;
+        }();
+        const auto it = table.find (german);
+        return it == table.end() ? nullptr : isGerman() ? it->second.first : it->second.second;
+    }
+   #endif
 
     File sharedSettingsFile()
     {

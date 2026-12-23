@@ -1801,6 +1801,9 @@ void MainComponent::applyAlwaysOnTop (bool shouldBeOnTop)
 //==============================================================================
 MainComponent::WindowPart MainComponent::windowPartAt (Point<int> p) const
 {
+    if (lang::isLinux)
+        return WindowPart::none;   // Titelleiste kommt von der Desktop-Umgebung
+
     // Nur Rechtecke vergleichen (kein contains/hitTest: das fragt Windows und käme hierher zurück)
     const auto buttons = getLocalBounds().removeFromTop (AM::winBtnH).removeFromRight (2 * AM::winBtnW);
     if (buttons.contains (p))
@@ -2259,7 +2262,8 @@ void MainComponent::paint (Graphics& g)
 void MainComponent::paintOverChildren (Graphics& g)
 {
     // Fensterknöpfe (eigene Titelleiste) - auch über den Einstellungen
-    fh::paint::windowButtons (g, getLocalBounds(), hoveredWindowButton, windowButtonDown);
+    if (! lang::isLinux)
+        fh::paint::windowButtons (g, getLocalBounds(), hoveredWindowButton, windowButtonDown);
 }
 
 void MainComponent::resized()
@@ -2271,7 +2275,7 @@ void MainComponent::resized()
 
     // Titelleiste 52: App-Icon 28 · Preset-Auswahl (füllt) · Speichern · Einstellungen · Fensterknöpfe
     {
-        auto head = r.removeFromTop (AM::titleH).withTrimmedLeft (50).withTrimmedRight (2 * AM::winBtnW + 20).withTrimmedTop (10).withTrimmedBottom (10);
+        auto head = r.removeFromTop (AM::titleH).withTrimmedLeft (50).withTrimmedRight (lang::isLinux ? 14 : 2 * AM::winBtnW + 20).withTrimmedTop (10).withTrimmedBottom (10);
         settingsButton.setBounds (head.removeFromRight (M::iconBtn).withSizeKeepingCentre (M::iconBtn, M::iconBtn));
         head.removeFromRight (8);
         saveButton.setBounds (head.removeFromRight (M::iconBtn).withSizeKeepingCentre (M::iconBtn, M::iconBtn));
